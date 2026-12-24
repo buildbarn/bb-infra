@@ -1,0 +1,21 @@
+agents:
+  queue: "${queue}"
+
+steps:
+  - label: ":pipeline: upload repository workloads"
+    key: "upload-workload"
+    command: |
+      set -euo pipefail
+      python3 - --workloads-base64 "${workloads_base64}" \
+        --plugin "${bazel_annotate}" \
+        --bep-file "${bazel_bep_file}" \
+        --setup-base64 "${bazel_setup_base64}" <<'PYTHON' | buildkite-agent pipeline upload --no-interpolation
+      ${workflow_translator}
+      PYTHON
+
+  - label: ":git: update last-known-green"
+    depends_on: "upload-workload"
+    env:
+      CI_REF_NAME: "last-known-green"
+    command: |
+      ${advance_ci_ref}
