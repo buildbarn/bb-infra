@@ -8,8 +8,9 @@ containers during this evaluation.
 ## Requirements
 
 - OpenTofu 1.8 or newer
-- A Buildkite API token for the `buildbarn` organization with `read_pipelines`
-  and `write_pipelines` scopes
+- A Buildkite API token for the `buildbarn` organization with `read_pipelines`,
+  `write_pipelines`, `read_clusters`, and `write_clusters` scopes
+- Buildkite-hosted Linux AMD64 capacity in the organization
 - GitHub App integrations connected to the repositories managed here; the
   pipeline webhook resources use those integrations
 
@@ -17,10 +18,10 @@ The API token is read from `BUILDKITE_API_TOKEN`. Do not put it in a tfvars file
 or commit it. This organization has Teams disabled, so the pipeline is created
 without a team assignment; Buildkite gives all organization members access.
 
-OpenTofu creates a dedicated self-hosted queue, `bb-local`, and a cluster agent
-token. The token is a sensitive output and is stored in local OpenTofu state;
-keep that state file private. On this computer, start one agent with the
-`queue=bb-local` tag to run these pipelines.
+OpenTofu creates two Linux AMD64 queues in the Default cluster. Most steps run
+on `bb-hosted` with 2 vCPUs and 4 GB of RAM. The Portal backend and Deployments
+workloads compile the generated Portal Ent package on `bb-hosted-memory`
+with 4 vCPUs and 16 GB of RAM.
 
 ## Initialize and review
 
@@ -40,19 +41,21 @@ tofu plan
 Applying creates pipelines under `https://buildkite.com/buildbarn/` for
 `bb-action-router`, `bb-autoscaler`, `bb-clientd`, `bb-deployments`, `bb-portal`,
 `bb-remote-asset`, `bb-remote-execution`, and `bb-storage`. Each pipeline is
-limited to `main` and installs a GitHub webhook. Bazel pipelines use the
-repository's `.bazelversion` and run Linux build and test commands; the Portal
-pipeline also runs its frontend checks. The local agent pipelines share Bazel
-downloads through `/home/alexeagle/.cache/bazel/_bazel_alexeagle/cache/repos/v1`
-and run `bazel clean --expunge` on exit to remove per-workspace output bases
-while preserving the repository cache. Each pipeline has a final ref-update step
-that advances `refs/ci/last-known-green` only after its workload steps pass. The
-step reads the optional `changes_github_app_id` and
-`changes_github_app_private_key` Buildkite cluster secrets. It mints a short-lived
-GitHub App installation token scoped to the current repository and Contents
-write, then creates or fast-forwards the ref without force. Without those secrets
-it skips the update. The Changes.sh app must be installed on the repositories
-and have Contents write permission.
+limited to `main` and installs a GitHub webhook. Bazel jobs install Bazelisk,
+which reads the repository's `.bazelversion`, and run build and test commands
+as an unprivileged user. The Portal pipeline also runs its frontend checks.
+Bazel steps emit build events for Buildkite's failure annotations. Storage
+uses a tmpfs for test data because OverlayFS can report different device IDs
+for a directory and its files.
+
+Each pipeline advances `refs/ci/last-known-green` after its workload steps
+pass. The ref-update step reads the `changes_github_app_id` Buildkite cluster
+secret and defaults to `5292389` when it is unset. It uses the
+`changes_github_app_private_key` secret
+to mint a short-lived GitHub App installation token scoped to the current
+repository and Contents write, then creates or fast-forwards the ref without
+force. Without the private key it skips the update. The Changes.sh app must be
+installed on the repositories and have Contents write permission.
 
 These pipelines do not publish binaries, create release tags, push containers,
 or participate in GitHub branch protection.

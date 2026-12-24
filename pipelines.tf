@@ -1,3 +1,14 @@
+locals {
+  pipeline_template_vars = {
+    # Escape shell dollars for Buildkite interpolation and indent the YAML block.
+    advance_ci_ref = indent(6, replace(chomp(file("${path.module}/pipelines/advance-ci-ref.sh")), "$", "$$"))
+    setup_bazel    = indent(6, replace(chomp(file("${path.module}/pipelines/setup-bazel.sh")), "$", "$$"))
+    queue          = buildkite_cluster_queue.hosted.key
+    bazel_bep_file = ".buildkite-bazel-events.pb"
+    bazel_annotate = "bazel-annotate#v1.1.1"
+  }
+}
+
 data "buildkite_cluster" "default" {
   name = "Default cluster"
 }
@@ -12,17 +23,33 @@ moved {
   to   = buildkite_pipeline_webhook.action_router
 }
 
-resource "buildkite_cluster_queue" "local" {
+resource "buildkite_cluster_queue" "hosted" {
   cluster_id  = data.buildkite_cluster.default.id
-  key         = "bb-local"
-  description = "Local self-hosted Linux agent for Buildbarn CI"
+  key         = "bb-hosted"
+  description = "Buildkite-hosted Linux AMD64 agents for Buildbarn CI"
 
-  dispatch_paused = false
+  hosted_agents = {
+    instance_shape = "LINUX_AMD64_2X4"
+  }
 }
 
-resource "buildkite_cluster_agent_token" "local" {
+resource "buildkite_cluster_queue" "hosted_memory" {
   cluster_id  = data.buildkite_cluster.default.id
-  description = "Buildbarn local development agent"
+  key         = "bb-hosted-memory"
+  description = "Buildkite-hosted Linux AMD64 agents for memory-intensive builds"
+
+  hosted_agents = {
+    instance_shape = "LINUX_AMD64_4X16"
+  }
+}
+
+# Forget the old resources without interrupting jobs already queued on bb-local.
+removed {
+  from = buildkite_cluster_queue.local
+}
+
+removed {
+  from = buildkite_cluster_agent_token.local
 }
 
 resource "buildkite_pipeline" "action_router" {
@@ -35,7 +62,7 @@ resource "buildkite_pipeline" "action_router" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps                = file("${path.module}/pipelines/action-router.yml")
+  steps                = templatefile("${path.module}/pipelines/action-router.yml", local.pipeline_template_vars)
 
   # Run only on pushes to main; do not run pull request builds.
   provider_settings = {
@@ -64,7 +91,7 @@ resource "buildkite_pipeline" "autoscaler" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps                = file("${path.module}/pipelines/autoscaler.yml")
+  steps                = templatefile("${path.module}/pipelines/autoscaler.yml", local.pipeline_template_vars)
 
   provider_settings = {
     trigger_mode          = "code"
@@ -91,7 +118,10 @@ resource "buildkite_pipeline" "clientd" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps                = file("${path.module}/pipelines/clientd.yml")
+  # The explicit target platform cannot resolve Bazel's default test toolchain.
+  steps = templatefile("${path.module}/pipelines/clientd.yml", merge(local.pipeline_template_vars, {
+    test_toolchain_flag = "--@bazel_tools//tools/test:incompatible_use_default_test_toolchain=False"
+  }))
 
   provider_settings = {
     trigger_mode          = "code"
@@ -118,7 +148,9 @@ resource "buildkite_pipeline" "deployments" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps                = file("${path.module}/pipelines/deployments.yml")
+  steps = templatefile("${path.module}/pipelines/deployments.yml", merge(local.pipeline_template_vars, {
+    memory_queue = buildkite_cluster_queue.hosted_memory.key
+  }))
 
   provider_settings = {
     trigger_mode          = "code"
@@ -145,7 +177,9 @@ resource "buildkite_pipeline" "portal" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps                = file("${path.module}/pipelines/portal.yml")
+  steps = templatefile("${path.module}/pipelines/portal.yml", merge(local.pipeline_template_vars, {
+    memory_queue = buildkite_cluster_queue.hosted_memory.key
+  }))
 
   provider_settings = {
     trigger_mode          = "code"
@@ -172,7 +206,7 @@ resource "buildkite_pipeline" "remote_asset" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps                = file("${path.module}/pipelines/remote-asset.yml")
+  steps                = templatefile("${path.module}/pipelines/remote-asset.yml", local.pipeline_template_vars)
 
   provider_settings = {
     trigger_mode          = "code"
@@ -199,7 +233,7 @@ resource "buildkite_pipeline" "remote_execution" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps                = file("${path.module}/pipelines/remote-execution.yml")
+  steps                = templatefile("${path.module}/pipelines/remote-execution.yml", local.pipeline_template_vars)
 
   provider_settings = {
     trigger_mode          = "code"
@@ -226,7 +260,9 @@ resource "buildkite_pipeline" "storage" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps                = file("${path.module}/pipelines/storage.yml")
+  steps = templatefile("${path.module}/pipelines/storage.yml", merge(local.pipeline_template_vars, {
+    test_tmp_root = "/dev/shm"
+  }))
 
   provider_settings = {
     trigger_mode          = "code"
