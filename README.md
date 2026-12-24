@@ -67,3 +67,20 @@ installed on the repositories and have Contents write permission.
 
 These pipelines do not publish binaries, create release tags, push containers,
 or participate in GitHub branch protection.
+
+## TODO — Generate Buildkite steps directly from Jsonnet
+
+When the component repos are ready to change their workflow generators, define
+the shared build and test workloads once in each repo's Jsonnet. Give GitHub
+Actions and Buildkite separate renderers over those definitions.
+
+- Keep generating the checked-in GitHub Actions workflows with the GitHub renderer.
+- Add a Buildkite renderer that emits `{"steps": [...]}` as JSON. The Buildkite
+  bootstrap should run it from the commit under test and pass its output to
+  `buildkite-agent pipeline upload`.
+- Keep queue routing, Bazel failure annotations, and the
+  `refs/ci/last-known-green` gate in `bb-infra`. Verify that the gate waits for
+  every uploaded workload before switching a repo to the new renderer.
+
+Keep using the generated GitHub Actions workflows as input to the translator
+until the component repos adopt the Buildkite renderer.
