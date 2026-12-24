@@ -50,8 +50,9 @@ for a directory and its files.
 
 Each Buildkite pipeline uploads its workload from the generated workflow in
 the checked-out repo. The translator reads the native Linux Bazel build and
-test commands from `build_and_test` in `.github/workflows/pull-requests.yaml`.
-Portal uses its separate `backend.yaml` and `frontend.yaml` workflows.
+test commands from `build_and_test` in `.github/workflows/main.yaml`.
+Autoscaler uses `master.yaml`, and Portal uses its separate `backend.yaml`
+and `frontend.yaml` workflows.
 OpenTofu controls the queues, annotations, and ref update, which waits for
 the uploaded workloads to pass.
 

@@ -1,7 +1,7 @@
 locals {
   native_bazel_workload = {
     kind     = "bazel"
-    workflow = ".github/workflows/pull-requests.yaml"
+    workflow = ".github/workflows/main.yaml"
     platform = "linux_amd64"
     key      = "ci-workload"
     queue    = buildkite_cluster_queue.hosted.key
@@ -11,8 +11,10 @@ locals {
     action_router = [merge(local.native_bazel_workload, {
       platform = "linux_x86_64_musl"
     })]
-    autoscaler = [local.native_bazel_workload]
-    clientd    = [local.native_bazel_workload]
+    autoscaler = [merge(local.native_bazel_workload, {
+      workflow = ".github/workflows/master.yaml"
+    })]
+    clientd = [local.native_bazel_workload]
     deployments = [merge(local.native_bazel_workload, {
       queue = buildkite_cluster_queue.hosted_memory.key
     })]
