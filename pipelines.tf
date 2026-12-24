@@ -1,11 +1,55 @@
 locals {
-  pipeline_template_vars = {
-    # Escape shell dollars for Buildkite interpolation and indent the YAML block.
-    advance_ci_ref = indent(6, replace(chomp(file("${path.module}/pipelines/advance-ci-ref.sh")), "$", "$$"))
-    setup_bazel    = indent(6, replace(chomp(file("${path.module}/pipelines/setup-bazel.sh")), "$", "$$"))
-    queue          = buildkite_cluster_queue.hosted.key
-    bazel_bep_file = ".buildkite-bazel-events.pb"
-    bazel_annotate = "bazel-annotate#v1.1.1"
+  native_bazel_workload = {
+    kind     = "bazel"
+    workflow = ".github/workflows/main.yaml"
+    platform = "linux_amd64"
+    key      = "ci-workload"
+    queue    = buildkite_cluster_queue.hosted.key
+  }
+
+  pipeline_workloads = {
+    action_router = [merge(local.native_bazel_workload, {
+      platform = "linux_x86_64_musl"
+    })]
+    autoscaler = [merge(local.native_bazel_workload, {
+      workflow = ".github/workflows/master.yaml"
+    })]
+    clientd = [local.native_bazel_workload]
+    deployments = [merge(local.native_bazel_workload, {
+      queue = buildkite_cluster_queue.hosted_memory.key
+    })]
+    portal = [
+      merge(local.native_bazel_workload, {
+        workflow = ".github/workflows/backend.yaml"
+        key      = "portal-backend"
+        queue    = buildkite_cluster_queue.hosted_memory.key
+      }),
+      {
+        kind     = "node"
+        workflow = ".github/workflows/frontend.yaml"
+        key      = "portal-frontend"
+        queue    = buildkite_cluster_queue.hosted.key
+      }
+    ]
+    remote_asset     = [local.native_bazel_workload]
+    remote_execution = [local.native_bazel_workload]
+    storage = [merge(local.native_bazel_workload, {
+      # The filesystem tests need consistent device IDs for files and directories.
+      test_tmp_root = "/dev/shm"
+    })]
+  }
+
+  pipeline_steps = {
+    for name, workloads in local.pipeline_workloads : name => templatefile("${path.module}/pipelines/workflow.yml", {
+      # Escape shell dollars for Buildkite interpolation in the static steps.
+      advance_ci_ref      = indent(6, replace(chomp(file("${path.module}/pipelines/advance-ci-ref.sh")), "$", "$$"))
+      workflow_translator = indent(6, replace(chomp(file("${path.module}/pipelines/translate-workflow.py")), "$", "$$"))
+      queue               = buildkite_cluster_queue.hosted.key
+      workloads_base64    = base64encode(jsonencode(workloads))
+      bazel_setup_base64  = filebase64("${path.module}/pipelines/setup-bazel.sh")
+      bazel_bep_file      = ".buildkite-bazel-events.pb"
+      bazel_annotate      = "bazel-annotate#v1.1.1"
+    })
   }
 }
 
@@ -62,7 +106,7 @@ resource "buildkite_pipeline" "action_router" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps                = templatefile("${path.module}/pipelines/action-router.yml", local.pipeline_template_vars)
+  steps                = local.pipeline_steps.action_router
 
   # Run only on pushes to main; do not run pull request builds.
   provider_settings = {
@@ -91,7 +135,7 @@ resource "buildkite_pipeline" "autoscaler" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps                = templatefile("${path.module}/pipelines/autoscaler.yml", local.pipeline_template_vars)
+  steps                = local.pipeline_steps.autoscaler
 
   provider_settings = {
     trigger_mode          = "code"
@@ -118,10 +162,7 @@ resource "buildkite_pipeline" "clientd" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  # The explicit target platform cannot resolve Bazel's default test toolchain.
-  steps = templatefile("${path.module}/pipelines/clientd.yml", merge(local.pipeline_template_vars, {
-    test_toolchain_flag = "--@bazel_tools//tools/test:incompatible_use_default_test_toolchain=False"
-  }))
+  steps                = local.pipeline_steps.clientd
 
   provider_settings = {
     trigger_mode          = "code"
@@ -148,9 +189,7 @@ resource "buildkite_pipeline" "deployments" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps = templatefile("${path.module}/pipelines/deployments.yml", merge(local.pipeline_template_vars, {
-    memory_queue = buildkite_cluster_queue.hosted_memory.key
-  }))
+  steps                = local.pipeline_steps.deployments
 
   provider_settings = {
     trigger_mode          = "code"
@@ -177,9 +216,7 @@ resource "buildkite_pipeline" "portal" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps = templatefile("${path.module}/pipelines/portal.yml", merge(local.pipeline_template_vars, {
-    memory_queue = buildkite_cluster_queue.hosted_memory.key
-  }))
+  steps                = local.pipeline_steps.portal
 
   provider_settings = {
     trigger_mode          = "code"
@@ -206,7 +243,7 @@ resource "buildkite_pipeline" "remote_asset" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps                = templatefile("${path.module}/pipelines/remote-asset.yml", local.pipeline_template_vars)
+  steps                = local.pipeline_steps.remote_asset
 
   provider_settings = {
     trigger_mode          = "code"
@@ -233,7 +270,7 @@ resource "buildkite_pipeline" "remote_execution" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps                = templatefile("${path.module}/pipelines/remote-execution.yml", local.pipeline_template_vars)
+  steps                = local.pipeline_steps.remote_execution
 
   provider_settings = {
     trigger_mode          = "code"
@@ -260,9 +297,7 @@ resource "buildkite_pipeline" "storage" {
   cluster_id           = data.buildkite_cluster.default.id
   default_branch       = "main"
   branch_configuration = "main"
-  steps = templatefile("${path.module}/pipelines/storage.yml", merge(local.pipeline_template_vars, {
-    test_tmp_root = "/dev/shm"
-  }))
+  steps                = local.pipeline_steps.storage
 
   provider_settings = {
     trigger_mode          = "code"

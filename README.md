@@ -48,6 +48,14 @@ Bazel steps emit build events for Buildkite's failure annotations. Storage
 uses a tmpfs for test data because OverlayFS can report different device IDs
 for a directory and its files.
 
+Each Buildkite pipeline uploads its workload from the generated workflow in
+the checked-out repo. The translator reads the native Linux Bazel build and
+test commands from `build_and_test` in `.github/workflows/main.yaml`.
+Autoscaler uses `master.yaml`, and Portal uses its separate `backend.yaml`
+and `frontend.yaml` workflows.
+OpenTofu controls the queues, annotations, and ref update, which waits for
+the uploaded workloads to pass.
+
 Each pipeline advances `refs/ci/last-known-green` after its workload steps
 pass. The ref-update step reads the `changes_github_app_id` Buildkite cluster
 secret and defaults to `5292389` when it is unset. It uses the
@@ -59,3 +67,20 @@ installed on the repositories and have Contents write permission.
 
 These pipelines do not publish binaries, create release tags, push containers,
 or participate in GitHub branch protection.
+
+## TODO — Generate Buildkite steps directly from Jsonnet
+
+When the component repos are ready to change their workflow generators, define
+the shared build and test workloads once in each repo's Jsonnet. Give GitHub
+Actions and Buildkite separate renderers over those definitions.
+
+- Keep generating the checked-in GitHub Actions workflows with the GitHub renderer.
+- Add a Buildkite renderer that emits `{"steps": [...]}` as JSON. The Buildkite
+  bootstrap should run it from the commit under test and pass its output to
+  `buildkite-agent pipeline upload`.
+- Keep queue routing, Bazel failure annotations, and the
+  `refs/ci/last-known-green` gate in `bb-infra`. Verify that the gate waits for
+  every uploaded workload before switching a repo to the new renderer.
+
+Keep using the generated GitHub Actions workflows as input to the translator
+until the component repos adopt the Buildkite renderer.
