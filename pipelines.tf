@@ -14,6 +14,7 @@ locals {
     autoscaler = [merge(local.native_bazel_workload, {
       workflow = ".github/workflows/master.yaml"
     })]
+    browser = [local.native_bazel_workload]
     clientd = [local.native_bazel_workload]
     deployments = [merge(local.native_bazel_workload, {
       queue = buildkite_cluster_queue.hosted_memory.key
@@ -150,6 +151,33 @@ resource "buildkite_pipeline" "autoscaler" {
 resource "buildkite_pipeline_webhook" "autoscaler" {
   pipeline_id = buildkite_pipeline.autoscaler.id
   repository  = buildkite_pipeline.autoscaler.repository
+}
+
+resource "buildkite_pipeline" "browser" {
+  name                 = "bb-browser"
+  visibility           = "PUBLIC"
+  emoji                = ":mag:"
+  color                = "#16a34a"
+  slug                 = "bb-browser"
+  repository           = "https://github.com/buildbarn/bb-browser.git"
+  cluster_id           = data.buildkite_cluster.default.id
+  default_branch       = "main"
+  branch_configuration = "main"
+  steps                = local.pipeline_steps.browser
+
+  provider_settings = {
+    trigger_mode          = "code"
+    build_branches        = true
+    build_pull_requests   = false
+    publish_commit_status = true
+  }
+
+  cancel_intermediate_builds = true
+}
+
+resource "buildkite_pipeline_webhook" "browser" {
+  pipeline_id = buildkite_pipeline.browser.id
+  repository  = buildkite_pipeline.browser.repository
 }
 
 resource "buildkite_pipeline" "clientd" {
