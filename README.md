@@ -39,8 +39,8 @@ tofu plan
 ```
 
 Applying creates pipelines under `https://buildkite.com/buildbarn/` for
-`bb-action-router`, `bb-autoscaler`, `bb-clientd`, `bb-deployments`, `bb-portal`,
-`bb-remote-asset`, `bb-remote-execution`, and `bb-storage`. Each pipeline is
+`bb-action-router`, `bb-autoscaler`, `bb-browser`, `bb-clientd`, `bb-deployments`,
+`bb-portal`, `bb-remote-asset`, `bb-remote-execution`, and `bb-storage`. Each pipeline is
 limited to `main` and installs a GitHub webhook. Bazel jobs install Bazelisk,
 which reads the repository's `.bazelversion`, and run build and test commands
 as an unprivileged user. The Portal pipeline also runs its frontend checks.
